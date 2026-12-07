@@ -1,0 +1,39 @@
+version: "1"
+
+package:
+  id: com.minimax.Code
+  name: MiniMax Code
+  version: 3.1.24.1
+  kind: app
+  description: |
+    MiniMax Code - AI 编程与工作助手（Linux 原生版，由官方 Windows 安装包重打包）
+
+command:
+  - /opt/apps/com.minimax.Code/files/bin/minimax-code
+
+base: org.deepin.base/25.2.1
+
+source:
+  kind: local
+
+build: |
+  set -e
+  echo "PREFIX=$PREFIX TRIPLET=$TRIPLET" >&2
+  APP="$PREFIX"
+  mkdir -p "$APP/bin" "$APP/share/icons" "$APP/share/applications"
+
+  # 复制预生成的 Linux 原生应用（/project 为项目根目录）
+  cp -a /project/output/linux-app/. "$APP/"
+  chmod +x "$APP/electron" 2>/dev/null || true
+  chmod +x "$APP/bin/minimax-code" 2>/dev/null || true
+
+  # files/ 兼容层：部分版本 PREFIX 指向 /opt/apps/<id>/files
+  mkdir -p "$APP/files"
+  cp -a "$APP/bin" "$APP/files/" 2>/dev/null || true
+
+  # 桌面入口与图标
+  install -Dm644 /project/launcher/minimax-code.desktop \
+      "$APP/share/applications/minimax-code.desktop" 2>/dev/null || \
+      cp /project/launcher/minimax-code.desktop "$APP/share/applications/"
+  install -Dm644 /project/assets/minimax-code.png "$APP/share/icons/minimax-code.png" 2>/dev/null || \
+      cp /project/assets/minimax-code.png "$APP/share/icons/"

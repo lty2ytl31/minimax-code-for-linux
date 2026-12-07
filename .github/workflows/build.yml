@@ -1,0 +1,193 @@
+name: Build MiniMax Code for Linux
+
+on:
+  schedule:
+    # 每天北京时间 08:00 (UTC 00:00) 检查官网新版本
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '指定版本（留空则自动使用官网最新版本）'
+        required: false
+        default: ''
+      force:
+        description: '强制重新构建并发布'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  LATEST_YML: https://filecdn.minimax.chat/public/minimax-agent-prod/release/latest.yml
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. 探测官网最新版本，看是否已有对应 Release
+  # ---------------------------------------------------------------------------
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      changed: ${{ steps.check.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 获取版本
+        id: ver
+        shell: bash
+        run: |
+          V="${{ github.event.inputs.version }}"
+          if [ -z "$V" ]; then
+            V=$(curl -fsSL "$LATEST_YML" | sed -nE 's/^version: *"?([0-9][^ "]+)"?.*/\1/p' | head -1)
+          fi
+          [ -n "$V" ] || { echo "无法获取版本号"; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "官网版本: $V"
+
+      - name: 检查是否已发布
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "v$V 已发布，跳过构建"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "发现新版本 v$V"
+          fi
+
+  # ---------------------------------------------------------------------------
+  # 2. 按架构构建全部包格式（原生 runner，x86_64 与 aarch64）
+  # ---------------------------------------------------------------------------
+  build:
+    needs: detect
+    if: needs.detect.outputs.changed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.detect.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装构建依赖 (Debian/Ubuntu)
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            p7zip-full curl ca-certificates python3 nodejs npm \
+            gcc g++ make rpm zstd binutils xz-utils
+
+      - name: 安装解包工具 (p7zip 或静态 7zz)
+        shell: bash
+        run: |
+          if [ "$ARCH" = "x86_64" ]; then
+            curl -fL -o /tmp/7z.tar.xz https://www.7-zip.org/a/7z2501-linux-x64.tar.xz
+            tar -xf /tmp/7z.tar.xz -C /tmp 7zz
+            sudo install -m755 /tmp/7zz /usr/local/bin/7zz
+            7zz | head -1
+          else
+            # arm64 无官方静态 7zz，使用 distro 的 7z
+            echo "SEVENZ=7z" >> "$GITHUB_ENV"
+            7z | head -1
+          fi
+
+      - name: 安装 asar 工具
+        shell: bash
+        run: |
+          mkdir -p work/tools
+          cd work/tools && npm init -y >/dev/null 2>&1
+          npm install --no-save @electron/asar
+
+      - name: 安装 Linux Electron 运行时与原生模块
+        shell: bash
+        run: bash scripts/install-native.sh
+
+      - name: 构建 Linux 原生应用
+        shell: bash
+        run: bash scripts/build-linux-app.sh
+
+      - name: 构建 deb
+        shell: bash
+        run: bash scripts/package-deb.sh
+
+      - name: 构建 rpm
+        shell: bash
+        run: bash scripts/package-rpm.sh
+
+      - name: 构建 pacman
+        shell: bash
+        run: bash scripts/package-pacman.sh
+
+      - name: 构建如意玲珑包
+        shell: bash
+        continue-on-error: true   # 基础层拉取偶发失败，不阻断其它包
+        id: linglong
+        run: bash scripts/build-linglong.sh
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # 3. 汇总所有架构产物，创建 Release
+  # ---------------------------------------------------------------------------
+  release:
+    needs: [detect, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 下载所有产物
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-all
+          merge-multiple: true
+
+      - name: 生成校验和
+        shell: bash
+        run: |
+          cd dist-all
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: 创建 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.detect.outputs.version }}
+          name: MiniMax Code ${{ needs.detect.outputs.version }} for Linux
+          body: |
+            ## MiniMax Code ${{ needs.detect.outputs.version }} Linux 原生版
+
+            自动从 MiniMax 官网 Windows 安装包重打包，非 Wine，支持 x86_64 与 aarch64。
+
+            ### 包格式
+            - `.deb` — Debian / Ubuntu / deepin / UOS
+            - `.rpm` — Fedora / RHEL / openSUSE
+            - `.pkg.tar.zst` — Arch Linux / Manjaro
+            - `.uab` — 如意玲珑 (Linyaps)
+
+            安装方式见仓库 README。校验和见 `SHA256SUMS`。
+          files: |
+            dist-all/*
+          generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

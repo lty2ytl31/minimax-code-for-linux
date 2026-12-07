@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=MiniMax Code
+Name[zh_CN]=MiniMax Code
+GenericName=AI Coding & Work Agent
+GenericName[zh_CN]=AI 编程与工作助手
+Comment=MiniMax Agent Desktop Application
+Comment[zh_CN]=MiniMax 智能体桌面应用
+Exec=@BIN@ %U
+Icon=minimax-code
+Terminal=false
+Categories=Development;IDE;
+StartupNotify=true
+StartupWMClass=MiniMax Code
+MimeType=x-scheme-handler/minimax;

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# MiniMax Code 原生 Linux 启动器（如意玲珑版）
+# 玲珑应用目录只读；在用户可写目录构造运行时，按区域标记选择 resources。
+set -euo pipefail
+
+APP_ROOT="${MINIMAX_CODE_ROOT:-/opt/minimax-code}"
+RUNTIME="${XDG_DATA_HOME:-$HOME/.local/share}/minimax-code/runtime"
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/minimax-code"
+mkdir -p "$RUNTIME" "$CONFIG"
+
+# 区域标记：cn / global
+REGION="cn"
+if [[ -f "$CONFIG/region" ]]; then
+    read -r REGION < "$CONFIG/region" || REGION="cn"
+fi
+case "$REGION" in
+    global|cn) ;;
+    *) REGION="cn" ;;
+esac
+RES="$APP_ROOT/resources-$REGION"
+[[ -d "$RES" ]] || RES="$APP_ROOT/resources-cn"
+
+# electron 二进制必须放在可写目录（chrome-sandbox 需要同目录资源）
+if [[ ! -x "$RUNTIME/electron" ]]; then
+    if ! ln "$APP_ROOT/electron" "$RUNTIME/electron" 2>/dev/null; then
+        cp "$APP_ROOT/electron" "$RUNTIME/electron"
+    fi
+    chmod +x "$RUNTIME/electron"
+fi
+
+# 其余文件软链接到只读应用目录
+for f in "$APP_ROOT"/*; do
+    name="$(basename "$f")"
+    [[ "$name" == "electron" || "$name" == "resources-cn" || "$name" == "resources-global" || "$name" == "resources" ]] && continue
+    [[ -e "$RUNTIME/$name" || -L "$RUNTIME/$name" ]] || ln -s "$f" "$RUNTIME/$name"
+done
+
+ln -sfn "$RES" "$RUNTIME/resources"
+
+export MINIMAX_CODE_LAUNCHER="${MINIMAX_CODE_LAUNCHER:-/usr/share/linglong/entries/applications/minimax-code.desktop}"
+export ELECTRON_DISABLE_SANDBOX="${ELECTRON_DISABLE_SANDBOX:-0}"
+
+# Chrome sandbox 在部分发行版需要 setuid；默认关闭以避免权限问题
+exec "$RUNTIME/electron" --no-sandbox "$@" "$RUNTIME/resources/app.asar"

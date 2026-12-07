@@ -1,0 +1,9 @@
+work/
+dist/
+output/
+*.deb
+*.rpm
+*.pkg.tar.zst
+*.uab
+__pycache__/
+*.pyc

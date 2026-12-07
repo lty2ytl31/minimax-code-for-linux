@@ -13,7 +13,7 @@ OUTDIR="${OUTDIR:-$ROOT/dist}"
 PKGDIR="$WORK/pacman-$ARCH"
 mkdir -p "$OUTDIR"
 
-command -v makepkg >/dev/null || die "缺少 makepkg (Arch 上 pacman -S base-devel)"
+command -v zstd >/dev/null || die "缺少 zstd (apt install zstd)"
 
 log "[$ARCH] 构建 pacman 包 ($PACARCH), 版本 $VERSION"
 rm -rf "$PKGDIR"
@@ -39,7 +39,8 @@ install -Dm644 "$ROOT/assets/minimax-code.png" \
 install -Dm755 "$ROOT/launcher/minimax-code" \
     "$PKGDIR/pkg/usr/bin/minimax-code"
 
-cat > "$PKGDIR/.PKGINFO" <<EOF
+# .PKGINFO 必须位于包归档根目录
+cat > "$PKGDIR/pkg/.PKGINFO" <<EOF
 pkgname = minimax-code
 pkgver = $VERSION-1
 pkgdesc = MiniMax Code - AI Coding & Work Agent
@@ -49,25 +50,7 @@ arch = $PACARCH
 size = $(du -sb "$PKGDIR/pkg" | cut -f1)
 EOF
 
-# 用 makepkg 打包已有 pkgdir（跳过构建）
-cd "$PKGDIR"
-if command -v makepkg >/dev/null; then
-    cat > PKGBUILD <<EOF
-pkgname=minimax-code
-pkgver=$VERSION
-pkgrel=1
-pkgdesc="MiniMax Code - AI Coding & Work Agent"
-arch=('$PACARCH')
-license=('custom')
-package() {
-  cp -a pkg/. "\$pkgdir/"
-}
-EOF
-    makepkg --packagelist >/dev/null 2>&1 || true
-    SUDO_ASKPASS=/bin/true makepkg -f --skipinteg --nodeps --noarchive 2>/dev/null || true
-fi
-
-# 直接生成 .pkg.tar.zst（更可靠）
+# 直接生成 .pkg.tar.zst（ pacman 可识别的标准格式）
 tar --use-compress-program=zstd -cf \
     "$OUTDIR/minimax-code-$VERSION-1-$PACARCH.pkg.tar.zst" -C "$PKGDIR/pkg" .
 log "[$ARCH] pacman 包完成"

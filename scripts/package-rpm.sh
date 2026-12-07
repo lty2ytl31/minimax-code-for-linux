@@ -36,6 +36,11 @@ Linux native repackage of MiniMax Code desktop application.
 Supports mainland China and global regions.
 
 %global debug_package %{nil}
+# 应用自带大量非 ELF 的预编译资源（.bare/.node 等），rpm 的 brp-strip 会误处理导致失败
+%global __strip /bin/true
+%global _build_id_links none
+%global __debug_install_post %{nil}
+%global __spec_install_post %{nil}
 
 %install
 mkdir -p %{buildroot}/opt/minimax-code

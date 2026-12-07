@@ -104,6 +104,12 @@ jobs:
         shell: bash
         continue-on-error: true
         run: |
+          # Ubuntu 24.04 只有 libyaml-cpp0.8，玲珑包依赖 0.6，先从 Debian 安装
+          DEBARCH="amd64"; [ "$ARCH" = "aarch64" ] && DEBARCH="arm64"
+          curl -fL --retry 3 -o /tmp/libyaml-cpp0.6.deb \
+            "http://deb.debian.org/debian/pool/main/y/yaml-cpp/libyaml-cpp0.6_0.6.3-9_${DEBARCH}.deb"
+          sudo dpkg -i /tmp/libyaml-cpp0.6.deb 2>&1 | tail -3 || true
+
           echo "deb [trusted=yes] https://ci.deepin.com/repo/deepin/deepin-community/linglong-repo/ unstable main" | sudo tee /etc/apt/sources.list.d/linglong.list
           sudo apt-get update -o Acquire::AllowInsecureRepositories=true -o Acquire::AllowDowngradeToInsecureRepositories=true 2>&1 | tail -5 || true
           sudo apt-get install -y --allow-unauthenticated --no-install-recommends \

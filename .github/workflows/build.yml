@@ -4,6 +4,10 @@ on:
   schedule:
     # 每天北京时间 08:00 (UTC 00:00) 检查官网新版本
     - cron: '0 0 * * *'
+  # 推送 v* 标签时强制构建该版本（也可用于手动触发验证）
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       version:
@@ -37,13 +41,24 @@ jobs:
         id: ver
         shell: bash
         run: |
-          V="${{ github.event.inputs.version }}"
+          EVENT="${{ github.event_name }}"
+          V=""
+          # tag push: 从 tag 名提取版本
+          if [ "$EVENT" = "push" ]; then
+            V="${GITHUB_REF_NAME#v}"
+            echo "来自 tag: $V"
+          fi
+          # 手动指定
+          if [ -z "$V" ]; then
+            V="${{ github.event.inputs.version }}"
+          fi
+          # 官网最新
           if [ -z "$V" ]; then
             V=$(curl -fsSL "$LATEST_YML" | sed -nE 's/^version: *"?([0-9][^ "]+)"?.*/\1/p' | head -1)
           fi
           [ -n "$V" ] || { echo "无法获取版本号"; exit 1; }
           echo "version=$V" >> "$GITHUB_OUTPUT"
-          echo "官网版本: $V"
+          echo "目标版本: $V"
 
       - name: 检查是否已发布
         id: check
@@ -52,7 +67,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           V="${{ steps.ver.outputs.version }}"
-          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+          # tag push 或手动 force 时强制构建
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event.inputs.force }}" = "true" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           if gh release view "v$V" >/dev/null 2>&1; then

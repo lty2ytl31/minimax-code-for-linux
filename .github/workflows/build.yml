@@ -1,21 +1,19 @@
 name: Build MiniMax Code for Linux
 
 on:
-  schedule:
-    # 每天北京时间 08:00 (UTC 00:00) 检查官网新版本
-    - cron: '0 0 * * *'
-  # 推送 v* 标签时强制构建该版本（也可用于手动触发验证）
+  # 推送 v* 标签触发（版本始终以官网最新为准）
   push:
     tags:
       - 'v*'
+  # 手动触发：默认拉取官网最新版本构建
   workflow_dispatch:
     inputs:
       version:
-        description: '指定版本（留空则自动使用官网最新版本）'
+        description: '覆盖版本（留空 = 自动获取官网最新版本）'
         required: false
         default: ''
       force:
-        description: '强制重新构建并发布'
+        description: '强制重新构建并发布（即使该版本已发布）'
         type: boolean
         default: false
 
@@ -27,7 +25,7 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # 1. 探测官网最新版本，看是否已有对应 Release
+  # 1. 每次触发都实时获取官网最新版本，看是否已有对应 Release
   # ---------------------------------------------------------------------------
   detect:
     runs-on: ubuntu-latest
@@ -37,28 +35,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 获取版本
+      - name: 实时获取官网最新版本
         id: ver
         shell: bash
         run: |
-          EVENT="${{ github.event_name }}"
-          V=""
-          # tag push: 从 tag 名提取版本
-          if [ "$EVENT" = "push" ]; then
-            V="${GITHUB_REF_NAME#v}"
-            echo "来自 tag: $V"
-          fi
-          # 手动指定
-          if [ -z "$V" ]; then
-            V="${{ github.event.inputs.version }}"
-          fi
-          # 官网最新
-          if [ -z "$V" ]; then
+          echo "触发方式: ${{ github.event_name }}"
+          OVERRIDE="${{ github.event.inputs.version }}"
+          if [ -n "$OVERRIDE" ]; then
+            V="$OVERRIDE"
+            echo "使用手动指定版本: $V"
+          else
             V=$(curl -fsSL "$LATEST_YML" | sed -nE 's/^version: *"?([0-9][^ "]+)"?.*/\1/p' | head -1)
+            echo "官网最新版本: $V"
           fi
           [ -n "$V" ] || { echo "无法获取版本号"; exit 1; }
           echo "version=$V" >> "$GITHUB_OUTPUT"
-          echo "目标版本: $V"
 
       - name: 检查是否已发布
         id: check
@@ -67,9 +58,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           V="${{ steps.ver.outputs.version }}"
-          # tag push 或手动 force 时强制构建
-          if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event.inputs.force }}" = "true" ]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"; exit 0
+          if [ "${{ github.event.inputs.force }}" = "true" ] || [ "${{ github.event_name }}" = "push" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "强制构建 v$V"
+            exit 0
           fi
           if gh release view "v$V" >/dev/null 2>&1; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -106,7 +98,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             p7zip-full curl ca-certificates python3 nodejs npm \
-            gcc g++ make rpm zstd binutils xz-utils
+            gcc g++ make rpm zstd binutils xz-utils flatpak flatpak-builder
 
       - name: 安装解包工具 (p7zip 或静态 7zz)
         shell: bash
@@ -117,7 +109,6 @@ jobs:
             sudo install -m755 /tmp/7zz /usr/local/bin/7zz
             7zz | head -1
           else
-            # arm64 无官方静态 7zz，使用 distro 的 7z
             echo "SEVENZ=7z" >> "$GITHUB_ENV"
             7z | head -1
           fi
@@ -148,6 +139,12 @@ jobs:
       - name: 构建 pacman
         shell: bash
         run: bash scripts/package-pacman.sh
+
+      - name: 构建 flatpak
+        shell: bash
+        continue-on-error: true   # flatpak SDK 拉取较大，失败不阻断其它包
+        id: flatpak
+        run: bash scripts/package-flatpak.sh
 
       - name: 构建如意玲珑包
         shell: bash
@@ -194,11 +191,13 @@ jobs:
             ## MiniMax Code ${{ needs.detect.outputs.version }} Linux 原生版
 
             自动从 MiniMax 官网 Windows 安装包重打包，非 Wine，支持 x86_64 与 aarch64。
+            每次触发工作流都会实时获取官网最新版本。
 
             ### 包格式
             - `.deb` — Debian / Ubuntu / deepin / UOS
             - `.rpm` — Fedora / RHEL / openSUSE
             - `.pkg.tar.zst` — Arch Linux / Manjaro
+            - `.flatpak` — Flatpak 通用格式
             - `.uab` — 如意玲珑 (Linyaps)
 
             安装方式见仓库 README。校验和见 `SHA256SUMS`。

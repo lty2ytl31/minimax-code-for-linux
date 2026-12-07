@@ -24,11 +24,22 @@ log "[$ARCH] 构建 flatpak ($FLATARCH), 版本 $VERSION"
 # 准备 flathub 运行时（build-bundle 需要 runtime ref）
 flatpak remote-add --if-not-exists --user flathub \
     https://dl.flathub.org/repo/flathub.flatpakrepo 2>/dev/null || true
-flatpak install --user -y flathub "org.freedesktop.Platform/$FLATARCH/$RUNTIME_VER" >/dev/null 2>&1 || \
-    log "运行时安装跳过（可能已存在）"
+flatpak install --user -y flathub \
+    "org.freedesktop.Platform/$FLATARCH/$RUNTIME_VER" \
+    "org.freedesktop.Sdk/$FLATARCH/$RUNTIME_VER" >/dev/null 2>&1 || \
+    log "运行时安装警告（可能已存在或部分失败）"
+# 确认 SDK 可用
+flatpak info "org.freedesktop.Sdk/$FLATARCH/$RUNTIME_VER" >/dev/null 2>&1 || \
+    flatpak install --user -y flathub "org.freedesktop.Sdk/$FLATARCH/$RUNTIME_VER" >/dev/null 2>&1 || true
 
 rm -rf "$REPO" "$BUILD"
-mkdir -p "$REPO" "$BUILD/files"
+mkdir -p "$REPO"
+
+# flatpak build-init 初始化构建目录（build-finish 的前提）
+flatpak build-init "$BUILD" "$APPID" \
+    "org.freedesktop.Sdk/$FLATARCH/$RUNTIME_VER" \
+    "org.freedesktop.Platform/$FLATARCH/$RUNTIME_VER" "$VERSION" \
+    --arch="$FLATARCH"
 
 # 应用装进 flatpak 的 /app 前缀
 python3 - "$APP" "$BUILD/files" <<'PY'

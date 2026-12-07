@@ -64,7 +64,8 @@ install -Dm644 "$ROOT/launcher/minimax-code.desktop" \
     "$BUILD/files/share/applications/$APPID.desktop"
 install -Dm644 "$ROOT/assets/minimax-code.png" \
     "$BUILD/files/share/icons/hicolor/256x256/apps/$APPID.png"
-sed -i "s|^Exec=.*|Exec=minimax-code %U|" "$BUILD/files/share/applications/$APPID.desktop"
+sed -i "s|^Exec=.*|Exec=minimax-code %U|; s|^Icon=.*|Icon=$APPID|" \
+    "$BUILD/files/share/applications/$APPID.desktop"
 
 # flatpak build-finish 生成 metadata（关键：build-export 要求 sandbox 已 finalize）
 flatpak build-finish "$BUILD" \

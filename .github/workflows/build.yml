@@ -104,10 +104,10 @@ jobs:
         shell: bash
         continue-on-error: true
         run: |
-          # 尝试从社区玲珑仓库安装；Ubuntu 24.04 若无匹配包则跳过
           echo "deb [trusted=yes] https://ci.deepin.com/repo/deepin/deepin-community/linglong-repo/ unstable main" | sudo tee /etc/apt/sources.list.d/linglong.list
-          sudo apt-get update -o Acquire::AllowInsecureRepositories=true 2>&1 | tail -5 || true
-          sudo apt-get install -y --no-install-recommends linglong-builder linglong-box linglong-bin 2>&1 | tail -10 || \
+          sudo apt-get update -o Acquire::AllowInsecureRepositories=true -o Acquire::AllowDowngradeToInsecureRepositories=true 2>&1 | tail -5 || true
+          sudo apt-get install -y --allow-unauthenticated --no-install-recommends \
+            linglong-builder linglong-box linglong-bin linglong-installer 2>&1 | tail -12 || \
             echo "::warning::ll-builder 安装失败，如意玲珑包将跳过"
           which ll-builder && ll-builder --version || true
 
